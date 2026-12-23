@@ -664,27 +664,30 @@ class PluginHost(
                     throw PluginException("E_CF_REQUIRED",
                         SiteSessions.blockedMessage(host) ?: "$host 的人机验证没有通过（$why），可换其他源")
                 }
-                // U13 (upstream 1.0.37): try the hidden WebView solver first — silent, no sheet.
-                if (!cfAutoSolved) {
-                    cfAutoSolved = true
-                    val solver = onCfAutoSolve
-                    if (solver != null) {
-                        log("☁︎ $host 需要 Cloudflare 验证，后台验证中…")
-                        if (solver(url.toString())) {
-                            cfSolvedOk = true
-                            val solvedUa = SiteSessions.identityFor(host)?.ua ?: learnedUA ?: DEFAULT_UA
-                            putHeader("User-Agent", solvedUa)
-                            cfRetries++
-                            continue
+                // U13 (upstream 1.0.37): hidden-WebView auto-solve first — silent, no sheet (plugins that declared cloudflare).
+                if (manifest.cloudflare) {
+                    // U13 (upstream 1.0.37): try the hidden WebView solver first — silent, no sheet.
+                    if (!cfAutoSolved) {
+                        cfAutoSolved = true
+                        val solver = onCfAutoSolve
+                        if (solver != null) {
+                            log("☁︎ $host 需要 Cloudflare 验证，后台验证中…")
+                            if (solver(url.toString())) {
+                                cfSolvedOk = true
+                                val solvedUa = SiteSessions.identityFor(host)?.ua ?: learnedUA ?: DEFAULT_UA
+                                putHeader("User-Agent", solvedUa)
+                                cfRetries++
+                                continue
+                            }
                         }
-                    }
-                } else if (cfSolvedOk && !cfFetched && m == "GET") {
-                    cfFetched = true
-                    val page = onCfFetch?.invoke(url.toString())
-                    if (page != null) {
-                        log("☁︎ $host App 请求仍被拦，改用验证浏览器取页面")
-                        return JSONObject().put("status", 200).put("url", url.toString())
-                            .put("headers", JSONObject()).put("body", page)
+                    } else if (cfSolvedOk && !cfFetched && m == "GET") {
+                        cfFetched = true
+                        val page = onCfFetch?.invoke(url.toString())
+                        if (page != null) {
+                            log("☁︎ $host App 请求仍被拦，改用验证浏览器取页面")
+                            return JSONObject().put("status", 200).put("url", url.toString())
+                                .put("headers", JSONObject()).put("body", page)
+                        }
                     }
                 }
                 if (verified == null) {

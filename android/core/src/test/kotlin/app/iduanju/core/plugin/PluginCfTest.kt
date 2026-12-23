@@ -1,6 +1,8 @@
 package app.iduanju.core.plugin
 
 import app.iduanju.core.util.CFDetect
+import org.junit.After
+import org.junit.Before
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,6 +24,15 @@ class PluginCfTest {
     private fun host(cloudflare: Boolean = true): PluginHost {
         val m = PluginManifest.decode(manifestJSON(cloudflare))
         return PluginHost(m, Files.createTempDirectory("plg-cf").toFile())
+    }
+
+    // 本仓的 CF 状态（验证窗口 / 失败预算 / cookie 池）是进程级静态的：每个用例清一次。
+    @Before fun resetCfState() {
+        SiteSessions.clear(); VerifyPromptGate.resetAll(); CookiePool.detach()
+    }
+
+    @After fun clearCfState() {
+        SiteSessions.clear(); VerifyPromptGate.resetAll(); CookiePool.detach()
     }
 
     private fun req(url: String, method: String = "GET", cfMode: String? = null): String {
@@ -84,7 +95,7 @@ class PluginCfTest {
         h.fixture = { _, _ -> calls++; if (calls == 1) challengeTriple() else cleanTriple() }
         var solveCalls = 0; var verifyCalls = 0
         h.onCfAutoSolve = { solveCalls++; false }
-        h.onVerifyRequired = { verifyCalls++; true }
+        h.onVerifyRequired = { verifyCalls++; VerifyResult.Passed }
         val r = JSONObject(h.handle("http.request", req("https://www.example.com/page"))!!)
         assertEquals(200, r.getInt("status"))
         assertEquals(1, solveCalls)
@@ -143,13 +154,14 @@ class PluginCfTest {
         val h = host()
         h.fixture = { _, _ -> challengeTriple() }
         h.onCfAutoSolve = { false }
-        h.onVerifyRequired = { false }
+        h.onVerifyRequired = { VerifyResult.failed(null) }
         try {
             h.handle("http.request", req("https://www.example.com/page"))
             fail()
         } catch (e: PluginException) {
             assertEquals("E_CF_REQUIRED", e.code)
-            assertEquals("已取消站点验证", e.message)
+            // 本仓的 VerifyResult 文案带主机名（上游原断言为固定「已取消站点验证」）
+            assertTrue(e.message!!.contains("www.example.com"))
         }
     }
 }
