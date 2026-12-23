@@ -42,6 +42,16 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         private set
     lateinit var musicPlayer: app.iduanju.music.MusicPlayerController
         private set
+    val toolStore by lazy { app.iduanju.tool.ToolStore(this) }
+    val toolFiles by lazy { app.iduanju.tool.ToolFileBridge(this) }
+    val toolStreams by lazy { app.iduanju.tool.ToolStreamBridge() }
+    val rssStore by lazy { app.iduanju.rss.RssStore(this) }
+    val rssRepository by lazy {
+        app.iduanju.rss.RssRepository(
+            app.iduanju.rss.RssStoreStorage(rssStore),
+            pluginLoader = { plugins.rss(it) },
+        )
+    }
 
     /** Covers: 黄果 CDNs obfuscate images (AES / XOR) — decoded in an OkHttp interceptor. */
     override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
@@ -70,6 +80,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         app.iduanju.core.net.DohDns.enabled = settings.dnsOverHttps
         app.iduanju.core.net.DohDns.logger = { line -> android.util.Log.println(android.util.Log.INFO, "DohDns", line) }
         contentFilter = app.iduanju.data.ContentFilterStore(this).also { it.apply() }
+        app.iduanju.core.plugin.PluginHost.toolCapabilityBridge = app.iduanju.tool.ToolHostBridge::handle
         app.iduanju.core.novel.NovelSources.configureStorage(filesDir)
         // One cookie pool + one verified-identity registry for every source: a clearance earned once is reused
         // everywhere it is valid, and survives restarts (the UA it is bound to must survive with it).
@@ -99,6 +110,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
         lxMusicStore = app.iduanju.music.LXMusicSourceStore(this)
         musicFreeStore = app.iduanju.music.MusicFreePluginStore(this)
         musicPlayer = app.iduanju.music.MusicPlayerController(this, musicStore)
+        val rssPrefs = getSharedPreferences("rss", MODE_PRIVATE)
+        app.iduanju.rss.RssSyncWorker.schedule(this, rssPrefs.getBoolean("background", false))
         // idj1 novel plugins: core engine asks the app for a plugin instance; the reader's progress writes push
         // to the site's official bookshelf through the shared PluginAccountManager (SPEC_ZH §6.6).
         app.iduanju.core.plugin.PluginNovelBridge.resolver = { id ->
@@ -115,6 +128,8 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
             }
         }
         app.iduanju.core.novel.LegadoWebView.backstage = app.iduanju.novel.AndroidBackstageWebView(this)
+        // U20：脚本触发的交互式浏览器（java.startBrowserAwait）；对标 iOS LegadoBrowser.openBlocking。
+        app.iduanju.core.novel.LegadoWebView.browser = app.iduanju.novel.AndroidInteractiveBrowser()
         app.iduanju.core.novel.LegadoCookies.bridge = object : app.iduanju.core.novel.LegadoCookies.PlatformBridge {
             override fun getCookies(url: String): String? = runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull()
             override fun setCookie(url: String, cookieHeader: String) {
